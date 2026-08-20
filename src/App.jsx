@@ -15,7 +15,7 @@ const SIMULACION = {
   flujoOperativo: '2650000', capex: '400000', inversion: '2400000',
   pctCaja: '45', nuevoServicio: '450000',
   credMonto: '1320000', credTasa: '15.5', credPlazo: '5', credFrec: '12', credGracia: '0', credSistema: 'insoluto',
-  credTipo: 'nuevo', credLiga: 'si', credAnio: '1',
+  credTipo: 'nuevo', credLiga: 'si', credAnio: '1', credMontoAuto: 'si',
   otrosAuto: 'si',
 };
 
@@ -26,7 +26,7 @@ const VACIO = {
   flujoOperativo: '0', capex: '0', inversion: '0',
   pctCaja: '0', nuevoServicio: '0',
   credMonto: '0', credTasa: '0', credPlazo: '0', credFrec: '12', credGracia: '0', credSistema: 'insoluto',
-  credTipo: 'nuevo', credLiga: 'no', credAnio: '1',
+  credTipo: 'nuevo', credLiga: 'no', credAnio: '1', credMontoAuto: 'si',
   otrosAuto: 'si',
 };
 
@@ -43,11 +43,12 @@ const T = {
   blanco: '#FFFFFF',
   linea: '#E2E0D8',
   gris: '#6B6A64',
-  lima: '#D3FF00',
+  lima: '#D3FF00', limaTexto: '#A8CC00',
   verde: '#14803C', verdeBg: '#ECF7F0',
   ambar: '#B45309', ambarBg: '#FDF3E3',
   rojo: '#B42318', rojoBg: '#FDECEA',
   neutro: '#6B6A64', neutroBg: '#F0EFE9',
+  azul: '#1D4ED8', azulBg: '#EEF3FE',
 };
 
 const num = (s) => {
@@ -110,12 +111,22 @@ const semPeso = (x) => {
 
 /* ---------------- motor de cálculo ---------------- */
 function calcular(d, vigentes) {
+  /* la mezcla caja/deuda de la pestaña 05 se resuelve primero: por default
+     es la que define el monto del crédito de la pestaña 06                */
+  const inversion = num(d.inversion);
+  const pctCaja = Math.min(100, Math.max(0, num(d.pctCaja)));
+  const montoCaja = (inversion * pctCaja) / 100;
+  const montoDeuda = inversion - montoCaja;
+
   /* ---- crédito bancario: tabla de amortización ----
      insoluto = capital constante, interés sobre saldo, pago decreciente
      fijo     = sistema francés, pago constante                          */
   const credSistema = d.credSistema === 'fijo' ? 'fijo' : 'insoluto';
   const credTipo = d.credTipo === 'vigente' ? 'vigente' : 'nuevo';
-  const credMonto = num(d.credMonto);
+  const credMontoCapturado = num(d.credMonto);
+  /* el automático solo aplica al crédito nuevo: uno vigente no financia esta inversión */
+  const credMontoAuto = d.credMontoAuto !== 'no' && credTipo === 'nuevo';
+  const credMonto = credMontoAuto ? montoDeuda : credMontoCapturado;
   const credTasa = num(d.credTasa) / 100;
   const credPlazo = num(d.credPlazo);
   const credFrec = Math.max(1, Math.round(num(d.credFrec)));
@@ -228,12 +239,7 @@ function calcular(d, vigentes) {
 
   const flujoOperativo = num(d.flujoOperativo);
   const fcf = flujoOperativo - capex;
-  const inversion = num(d.inversion);
   const peso = fcf > 0 ? inversion / fcf : NaN;
-
-  const pctCaja = Math.min(100, Math.max(0, num(d.pctCaja)));
-  const montoCaja = (inversion * pctCaja) / 100;
-  const montoDeuda = inversion - montoCaja;
 
   const cajaPost = caja - montoCaja;
   const cajaDisponiblePost = cajaPost - cajaMinima;
@@ -284,7 +290,7 @@ function calcular(d, vigentes) {
     cajaPost, cajaDisponiblePost, deudaPost, deudaNetaPost, apalancamientoPost,
     nuevoServicioCapturado, nuevoServicio, servicioPost, dscrPost, fcfPost, tocaOxigeno,
     hayEquilibrio, pctEquilibrio, pctSeguro, equilibrioFuera,
-    credSistema, credTipo, credMonto, credTasa, credPlazo, credFrec, credGracia, nTotal, iPer, pagoFijo, capitalPeriodo,
+    credSistema, credTipo, credMonto, credMontoAuto, credMontoCapturado, credTasa, credPlazo, credFrec, credGracia, nTotal, iPer, pagoFijo, capitalPeriodo,
     primerPago, ultimoPago,
     amortPeriodos, amortAnios, servicioCredito, interesTotal, pagoTotal, servicioMaximo, dscrCredito,
     hayTabla, credAnio, filaAnio, saldoCredito, capitalCredito, interesCredito, servicioCreditoAnio,
@@ -528,11 +534,11 @@ const FRECUENCIAS = [
   { v: '1', n: 'Anual' },
 ];
 const MAPA = [
-  { id: 1, pregunta: '¿Cuánto efectivo realmente puedo usar?', formula: 'Caja − Caja mínima', etiqueta: 'Caja disponible', plano: '¿Tengo dinero libre para invertir sin ahorcar la operación?' },
-  { id: 2, pregunta: '¿Qué tan endeudado estoy?', formula: 'Deuda neta / EBITDA', etiqueta: 'Apalancamiento', plano: '¿Ya estoy demasiado endeudado o todavía tengo espacio?' },
-  { id: 3, pregunta: '¿Qué tan cómodamente puedo pagar mis deudas?', formula: 'Flujo disponible / (Capital + intereses)', etiqueta: 'DSCR', plano: '¿Mi flujo alcanza para pagar la deuda que ya tengo —y eventualmente más?' },
-  { id: 4, pregunta: '¿Cuánto efectivo libre genera realmente la empresa?', formula: 'Flujo operativo − CAPEX', etiqueta: 'FCF', plano: '¿Cuánto efectivo libre genera naturalmente el negocio?' },
-  { id: 5, pregunta: '¿Cómo queda la empresa DESPUÉS de hacer la inversión?', formula: 'Recalcular caja + deuda + apalancamiento + DSCR', etiqueta: 'Post-inversión', plano: 'Si hago el proyecto y lo financio, ¿cómo queda financieramente la empresa?' },
+  { id: 1, clave: 'Liquidez', pregunta: '¿Cuánto efectivo realmente puedo usar?', formula: 'Caja − Caja mínima', etiqueta: 'Caja disponible', plano: '¿Tengo dinero libre para invertir sin ahorcar la operación?' },
+  { id: 2, clave: 'Apalancamiento', pregunta: '¿Qué tan endeudado estoy?', formula: 'Deuda neta / EBITDA', etiqueta: 'Apalancamiento', plano: '¿Ya estoy demasiado endeudado o todavía tengo espacio?' },
+  { id: 3, clave: 'Operación', pregunta: '¿Qué tan cómodamente puedo pagar mis deudas?', formula: 'Flujo disponible / (Capital + intereses)', etiqueta: 'DSCR', plano: '¿Mi flujo alcanza para pagar la deuda que ya tengo —y eventualmente más?' },
+  { id: 4, clave: 'Flujo', pregunta: '¿Cuánto efectivo libre genera realmente la empresa?', formula: 'Flujo operativo − CAPEX', etiqueta: 'FCF', plano: '¿Cuánto efectivo libre genera naturalmente el negocio?' },
+  { id: 5, clave: 'Viabilidad', pregunta: '¿Cómo queda la empresa DESPUÉS de hacer la inversión?', formula: 'Recalcular caja + deuda + apalancamiento + DSCR', etiqueta: 'Post-inversión', plano: 'Si hago el proyecto y lo financio, ¿cómo queda financieramente la empresa?' },
 ];
 const PESTANAS = [
   { id: 0, clave: 'Marco', quees: '', titulo: 'Cómo se decide', sigla: '', pregunta: 'No basta con que el proyecto pueda pagar la inversión. La empresa tiene que poder sobrevivir el camino hasta que la inversión empiece a pagar.' },
@@ -667,6 +673,22 @@ export default function App() {
         </div>
 
         {tab === 0 && (
+          <>
+          <label className="inv">
+            <span className="inv-lb">Monto de la inversión a evaluar</span>
+            <span className="inv-in">
+              <span className="inv-pf">$</span>
+              <input
+                type="text"
+                inputMode="decimal"
+                value={agrupar(d.inversion)}
+                onChange={(e) => set('inversion')(limpiar(e.target.value))}
+                aria-label="Monto de la inversión a evaluar"
+              />
+            </span>
+            <span className="inv-nt">Es el único lugar donde se captura el monto del proyecto. Las cinco preguntas de abajo miden a la empresa contra esta cifra: la 05 decide cómo se financia y la 04 mide cuántos años de flujo libre pesa.</span>
+          </label>
+
           <section className="panel">
             <h2>Las cinco preguntas, en orden</h2>
             <div className="mapa">
@@ -674,6 +696,7 @@ export default function App() {
                 <button className="mapa-it" key={m.id} onClick={() => setTab(m.id)}>
                   <span className="mp-nm">{m.id}</span>
                   <span className="mp-tx">
+                    <span className={'mp-cl' + (m.id === 5 ? ' res' : '')}>{m.clave}</span>
                     <b>{m.pregunta}</b>
                     <span>{m.formula}</span>
                     <span className="mp-pl">
@@ -686,6 +709,7 @@ export default function App() {
             </div>
             <Nota>Las primeras cuatro miden la empresa de hoy. La quinta la vuelve a medir con la inversión ya hecha: es la única que responde si el negocio sobrevive el camino.</Nota>
           </section>
+          </>
         )}
 
         {tab === 1 && (
@@ -730,6 +754,12 @@ export default function App() {
           <section className="grid">
             <div className="panel">
               <h2>Datos</h2>
+              <Campo
+                etiqueta="EBITDA anual"
+                nota="Utilidad de operación del año más depreciación y amortización: lo que genera el negocio antes de intereses, impuestos y partidas contables que no son salida de efectivo. Sale del estado de resultados y se captura a mano."
+                valor={d.ebitda}
+                onChange={set('ebitda')}
+              />
               <Derivado
                 etiqueta="Deuda financiera total"
                 valor={money(c.deuda)}
@@ -854,7 +884,16 @@ export default function App() {
               <h2>Datos</h2>
               <Campo etiqueta="Flujo de efectivo operativo" nota="Efectivo que deja el negocio después de cobrar a clientes y pagar proveedores, nómina, renta, impuestos y demás gastos de operación. Ej.: entran $20,000,000 y salen $10,000,000 → flujo operativo = $10,000,000." valor={d.flujoOperativo} onChange={set('flujoOperativo')} />
               <Campo etiqueta="CAPEX necesario" nota="Inversión para mantener funcionando el negocio actual. Ej.: reemplazar una máquina que ya se dañó." valor={d.capex} onChange={set('capex')} />
-              <Campo etiqueta="Inversión propuesta" nota="Monto del nuevo proyecto que quieres evaluar. Ej.: abrir una nueva planta o comprar otra empresa." valor={d.inversion} onChange={set('inversion')} />
+              <Derivado
+                etiqueta="Inversión propuesta"
+                valor={money(c.inversion)}
+                origen="Pestaña 00"
+                cuenta={money(c.montoCaja) + ' con caja + ' + money(c.montoDeuda) + ' con deuda'}
+                nota="El monto del proyecto se captura en la portada y la mezcla de financiamiento se decide en la pestaña 05. Aquí solo se usa para medir cuántos años de Free Cash Flow pesa."
+              />
+              <div className="tg-bt vinculo">
+                <button onClick={() => setTab(0)}>Cambiar el monto en la pestaña 00 →</button>
+              </div>
             </div>
             <div className="panel">
               <h2>Resultado</h2>
@@ -888,7 +927,16 @@ export default function App() {
           <section className="grid">
             <div className="panel">
               <h2>Estructura de la inversión</h2>
-              <Campo etiqueta="Inversión propuesta" nota="Monto del nuevo proyecto que quieres evaluar. Ej.: abrir una nueva planta o comprar otra empresa." valor={d.inversion} onChange={set('inversion')} />
+              <Derivado
+                etiqueta="Inversión propuesta"
+                valor={money(c.inversion)}
+                origen="Pestaña 00"
+                cuenta={money(c.montoCaja) + ' con caja + ' + money(c.montoDeuda) + ' con deuda'}
+                nota="El monto se captura una sola vez, en la portada. Aquí se decide cómo se financia."
+              />
+              <div className="tg-bt vinculo">
+                <button onClick={() => setTab(0)}>Cambiar el monto en la pestaña 00 →</button>
+              </div>
               <label className="campo">
                 <span className="campo-lb">Porcentaje financiado con caja</span>
                 <div className="sl-bx">
@@ -963,23 +1011,32 @@ export default function App() {
               </table>
 
               <div className="migra">
-                <div className="mg-bl">
+                <button type="button" className="mg-bl" onClick={() => setModal('apalancamiento')} aria-label="Ver qué es el apalancamiento, cómo se mide y para qué sirve">
                   <span className="mg-lb">Apalancamiento</span>
                   <span className="mg-vl" style={{ color: color(s2.estado) }}>{mult(c.apalancamiento)}</span>
                   <span className="mg-ar">→</span>
                   <span className="mg-vl" style={{ color: color(s2p.estado) }}>{mult(c.apalancamientoPost)}</span>
-                </div>
-                <div className="mg-bl">
+                  <span className="mg-q">?</span>
+                </button>
+                <button type="button" className="mg-bl" onClick={() => setModal('cobertura')} aria-label="Ver qué es el DSCR, cómo se mide y para qué sirve">
                   <span className="mg-lb">DSCR</span>
                   <span className="mg-vl" style={{ color: color(s3.estado) }}>{mult(c.dscr)}</span>
                   <span className="mg-ar">→</span>
                   <span className="mg-vl" style={{ color: color(s3p.estado) }}>{mult(c.dscrPost)}</span>
-                </div>
+                  <span className="mg-q">?</span>
+                </button>
               </div>
+              <span className="mg-ay">Pica cualquiera de los dos para ver qué mide, cómo se calcula y por qué importa.</span>
 
               {c.ligaNueva && c.proyeccion.length > 0 ? (
                 <div className="proy">
                   <h3>Proyección año por año del crédito</h3>
+                  <p className="proy-og">
+                    Sale del crédito de la <b>pestaña 06</b>{c.credMontoAuto ? ', cuyo monto sigue la mezcla caja/deuda de arriba' : ', capturado a mano'}: {money(c.credMonto)} a {fmt(c.credTasa * 100, 2)}% anual, {fmt(c.credPlazo, 0)} años, sistema {c.credSistema === 'fijo' ? 'de pago fijo' : 'de saldos insolutos'}. El renglón resaltado —año {fmt(c.credAnio, 0)}— es el que las pestañas 02, 03 y 05 están usando para calcular el resultado final.
+                  </p>
+                  <div className="tg-bt vinculo">
+                    <button onClick={() => setTab(6)}>Ver o editar el crédito en la pestaña 06 →</button>
+                  </div>
                   {Math.abs(c.credMonto - c.montoDeuda) > 0.005 ? (
                     <div className="alerta" style={{ marginBottom: 12 }}>
                       El crédito de la tabla es de {money(c.credMonto)} y la mezcla de arriba financia {money(c.montoDeuda)} con deuda. Empata las dos cifras o la proyección no corresponde a esta inversión.
@@ -996,7 +1053,10 @@ export default function App() {
                           const sd = semDscr(p.dscr);
                           return (
                             <tr key={p.anio} className={p.anio === c.credAnio ? 'sel' : ''}>
-                              <td>{p.anio}</td>
+                              <td>
+                                {p.anio}
+                                {p.anio === c.credAnio ? <em className="proy-en">en uso</em> : null}
+                              </td>
                               <td className="mono">{money(p.saldo)}</td>
                               <td className="mono">{money(p.capital)}</td>
                               <td className="mono">{money(p.interes)}</td>
@@ -1054,12 +1114,37 @@ export default function App() {
                     : 'Sistema francés: el pago es igual todos los periodos; al principio casi todo es interés y al final casi todo es capital.'}
                 </span>
               </label>
-              <Campo etiqueta="Monto del crédito" nota="Parte de la inversión que se financia con deuda bancaria. Puedes traerlo de la mezcla de la pestaña 05." valor={d.credMonto} onChange={set('credMonto')} />
-              <div className="tg-bt" style={{ marginBottom: 16 }}>
-                <button onClick={() => set('credMonto')(String(Math.round(c.montoDeuda * 100) / 100))}>
-                  Usar el monto financiado con deuda ({money(c.montoDeuda)})
-                </button>
-              </div>
+              {c.credMontoAuto ? (
+                <>
+                  <Derivado
+                    etiqueta="Monto del crédito"
+                    valor={money(c.credMonto)}
+                    origen="Pestaña 05"
+                    cuenta={fmt(100 - c.pctCaja, 0) + '% de ' + money(c.inversion) + ' financiado con deuda'}
+                    nota="Se mueve solo conforme cambias la proporción caja/deuda de la pestaña 05, así que la tabla de amortización siempre corresponde a esta inversión."
+                  />
+                  <div className="tg-bt" style={{ marginBottom: 16 }}>
+                    <button onClick={() => setD((prev) => ({ ...prev, credMontoAuto: 'no' }))}>
+                      Ajustar al crédito bancario ({money(c.credMontoCapturado)})
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <Campo etiqueta="Monto del crédito" nota="Monto que realmente te está ofreciendo el banco. Si no empata con la parte financiada con deuda de la pestaña 05, la proyección te avisa la diferencia." valor={d.credMonto} onChange={set('credMonto')} />
+                  <div className="tg-bt" style={{ marginBottom: 16 }}>
+                    {c.credTipo === 'nuevo' ? (
+                      <button onClick={() => setD((prev) => ({ ...prev, credMontoAuto: 'si' }))}>
+                        Volver a seguir la mezcla de la pestaña 05 ({money(c.montoDeuda)})
+                      </button>
+                    ) : (
+                      <button onClick={() => set('credMonto')(String(Math.round(c.montoDeuda * 100) / 100))}>
+                        Usar el monto financiado con deuda ({money(c.montoDeuda)})
+                      </button>
+                    )}
+                  </div>
+                </>
+              )}
               <Campo etiqueta="Tasa anual" nota="Tasa nominal anual que ofrece el banco, antes de comisiones. Se divide entre el número de pagos al año." valor={d.credTasa} onChange={set('credTasa')} moneda={false} unidad="% anual" />
               <Campo etiqueta="Plazo" nota="Años totales del crédito, incluyendo el periodo de gracia si lo hay." valor={d.credPlazo} onChange={set('credPlazo')} moneda={false} unidad="años" />
               <label className="campo">
@@ -1508,7 +1593,7 @@ function Escala(p) {
 }
 
 const CSS = `
-@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap');
 .app *, .app *::before, .app *::after { box-sizing: border-box; }
 .app { background:${T.papel}; color:${T.tinta}; font-family:Inter,system-ui,-apple-system,sans-serif; min-height:100vh; -webkit-font-smoothing:antialiased; }
 .app h1,.app h2 { font-family:'Space Grotesk',Inter,sans-serif; margin:0; letter-spacing:-0.02em; }
@@ -1550,6 +1635,14 @@ const CSS = `
 .tb-tx em { font-style:normal; font-size:10px; text-transform:uppercase; letter-spacing:.08em; opacity:.7; }
 
 .main { max-width:1180px; margin:0 auto; padding:20px 28px 40px; }
+.inv { display:block; background:${T.blanco}; border:1px solid ${T.linea}; border-left:4px solid ${T.azul}; border-radius:3px; padding:22px 24px; margin-bottom:16px; }
+.inv-lb { display:block; font-family:'Space Grotesk',Inter,sans-serif; font-size:13px; font-weight:700; text-transform:uppercase; letter-spacing:.14em; color:${T.tinta}; margin-bottom:12px; }
+.inv-in { display:flex; align-items:center; gap:4px; border:1px solid ${T.linea}; border-radius:2px; padding:6px 16px; background:${T.blanco}; }
+.inv-in:focus-within { border-color:${T.azul}; box-shadow:0 0 0 3px rgba(29,78,216,.14); }
+.inv-pf { font-family:'JetBrains Mono',ui-monospace,monospace; font-size:32px; font-weight:700; color:${T.azul}; }
+.inv-in input { flex:1; min-width:0; border:0; outline:none; background:transparent; padding:4px 0; font-family:'JetBrains Mono',ui-monospace,monospace; font-variant-numeric:tabular-nums; font-size:38px; font-weight:700; letter-spacing:-.01em; color:${T.azul}; }
+.inv-nt { display:block; font-size:12.5px; line-height:1.55; color:${T.gris}; margin-top:12px; max-width:78ch; }
+@media (max-width:640px) { .inv { padding:18px; } .inv-pf { font-size:24px; } .inv-in input { font-size:27px; } }
 .mapa { display:grid; gap:9px; }
 .mapa-it { display:flex; align-items:flex-start; gap:14px; text-align:left; background:${T.blanco}; border:1px solid ${T.linea}; border-radius:2px; padding:13px 16px; cursor:pointer; font:inherit; }
 .mapa-it:hover { border-color:${T.tinta}; }
@@ -1557,6 +1650,8 @@ const CSS = `
 .mp-nm { width:30px; height:30px; flex:none; margin-top:1px; display:flex; align-items:center; justify-content:center; background:${T.tinta}; color:${T.lima}; font-family:'JetBrains Mono',ui-monospace,monospace; font-size:13px; font-weight:700; border-radius:2px; }
 .mp-tx { display:flex; flex-direction:column; gap:3px; }
 .mp-tx b { font-size:14.5px; font-weight:600; line-height:1.35; }
+.mp-tx .mp-cl { font-family:'Inter',system-ui,sans-serif; font-size:19px; font-weight:900; letter-spacing:0.01em; text-transform:uppercase; color:${T.limaTexto}; line-height:1.1; margin-bottom:3px; -webkit-text-stroke:0.4px ${T.limaTexto}; }
+.mp-tx .mp-cl.res { color:${T.verde}; -webkit-text-stroke-color:${T.verde}; }
 .mp-tx span { font-family:'JetBrains Mono',ui-monospace,monospace; font-size:11.5px; color:${T.gris}; }
 .mp-pl { font-family:'Inter',system-ui,sans-serif !important; font-size:12.5px !important; color:${T.gris}; line-height:1.45; margin-top:3px; }
 .mp-pl b { font-size:12.5px; font-weight:600; color:${T.tinta}; }
@@ -1575,8 +1670,9 @@ const CSS = `
 .campo-in { display:flex; align-items:stretch; border:1px solid ${T.linea}; border-radius:2px; overflow:hidden; }
 .campo-in:focus-within { border-color:${T.tinta}; box-shadow:0 0 0 3px rgba(211,255,0,.45); }
 .campo-in.con-signo input { padding-left:2px; }
-.campo-pf { display:flex; align-items:center; padding:0 2px 0 12px; font-family:'JetBrains Mono',ui-monospace,monospace; font-size:16px; font-weight:700; color:${T.gris}; background:${T.blanco}; }
-.campo-in input { flex:1; border:0; padding:10px 12px; font-size:16px; font-weight:700; background:${T.blanco}; color:${T.tinta}; min-width:0; }
+.campo-pf { display:flex; align-items:center; padding:0 2px 0 12px; font-family:'JetBrains Mono',ui-monospace,monospace; font-size:16px; font-weight:700; color:${T.azul}; background:${T.blanco}; }
+/* Azul = cifra capturada a mano. Negro = cifra que sale de una fórmula. */
+.campo-in input { flex:1; border:0; padding:10px 12px; font-size:16px; font-weight:700; background:${T.blanco}; color:${T.azul}; min-width:0; }
 .campo-in input:focus { outline:none; }
 .campo-un { display:flex; align-items:center; padding:0 12px; background:#F7F6F1; border-left:1px solid ${T.linea}; font-size:12px; color:${T.gris}; }
 .campo-nt { display:block; font-size:11.5px; color:${T.gris}; margin-top:6px; line-height:1.45; }
@@ -1608,7 +1704,7 @@ const CSS = `
 .tg-bt button { flex:1; min-width:130px; padding:9px 10px; border:1px solid ${T.linea}; background:${T.blanco}; border-radius:2px; font:inherit; font-size:12px; cursor:pointer; color:${T.gris}; }
 .tg-bt button.on { background:${T.tinta}; color:${T.papel}; border-color:${T.tinta}; }
 
-.slider { width:100%; accent-color:${T.tinta}; margin:4px 0; position:relative; z-index:2; }
+.slider { width:100%; accent-color:${T.azul}; margin:4px 0; position:relative; z-index:2; }
 .sl-bx { position:relative; padding-bottom:20px; }
 .sl-eq { position:absolute; left:0; right:0; top:0; bottom:0; pointer-events:none; }
 .sl-zn { position:absolute; left:0; top:9px; height:5px; background:${T.verde}; opacity:.22; border-radius:3px; z-index:1; }
@@ -1735,15 +1831,22 @@ const CSS = `
 .dg-cp .campo-nt { margin-bottom:10px; }
 .dg-nt { padding-bottom:14px; }
 .proy { margin-top:20px; padding-top:18px; border-top:1px solid ${T.linea}; }
-.proy h3 { font-family:'Space Grotesk',Inter,sans-serif; font-size:12px; text-transform:uppercase; letter-spacing:.12em; color:${T.gris}; margin:0 0 12px; font-weight:600; }
+.proy h3 { font-family:'Space Grotesk',Inter,sans-serif; font-size:12px; text-transform:uppercase; letter-spacing:.12em; color:${T.gris}; margin:0 0 8px; font-weight:600; }
+.proy-og { font-size:12px; line-height:1.55; color:${T.gris}; margin:0 0 12px; max-width:70ch; }
+.proy-og b { color:${T.tinta}; font-weight:600; }
+.proy-en { font-style:normal; font-size:9px; text-transform:uppercase; letter-spacing:.08em; background:${T.tinta}; color:${T.lima}; border-radius:20px; padding:2px 6px; margin-left:7px; vertical-align:1px; }
 .tabla tr.sel td { background:#FAFAE8; font-weight:600; }
 .tabla tr.sel td:first-child { color:${T.tinta}; }
 
 .migra { display:flex; gap:12px; flex-wrap:wrap; margin:18px 0; }
-.mg-bl { flex:1; min-width:200px; border:1px solid ${T.linea}; border-radius:2px; padding:12px 14px; display:flex; align-items:center; gap:10px; }
-.mg-lb { font-size:11px; text-transform:uppercase; letter-spacing:.08em; color:${T.gris}; flex:1; }
-.mg-vl { font-size:19px; font-weight:700; }
-.mg-ar { color:#B3B2AB; }
+.mg-bl { flex:1; min-width:200px; border:1px solid ${T.linea}; border-radius:2px; padding:10px 12px; display:flex; align-items:center; gap:8px; background:${T.blanco}; font:inherit; text-align:left; cursor:pointer; }
+.mg-bl:hover { border-color:${T.tinta}; }
+.mg-lb { font-size:10px; text-transform:uppercase; letter-spacing:.07em; color:${T.gris}; flex:1; }
+.mg-vl { font-size:16px; font-weight:700; }
+.mg-ar { color:#B3B2AB; font-size:12px; }
+.mg-q { width:16px; height:16px; flex:none; margin-left:2px; display:flex; align-items:center; justify-content:center; border:1px solid ${T.linea}; border-radius:50%; font-size:9.5px; font-weight:700; color:#B3B2AB; }
+.mg-bl:hover .mg-q { border-color:${T.tinta}; color:${T.tinta}; }
+.mg-ay { display:block; font-size:11.5px; color:${T.gris}; margin:-8px 0 18px; }
 
 .veredicto { border:1px solid; border-left-width:4px; border-radius:2px; padding:16px 18px; }
 .vr-tt { font-family:'Space Grotesk',sans-serif; font-size:19px; font-weight:700; }
